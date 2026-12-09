@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reflow.local/schemas/telemetry-v1.schema.json",
+  "title": "Reflow Telemetry Contract v1",
+  "description": "Contrato oficial de mensagens WebSocket (v1) entre o back-end da Raspberry Pi 4B e o front-end (PC + Display 7\").",
+  "type": "object",
+  "required": ["v", "type", "ts", "data"],
+  "properties": {
+    "v": { "const": 1 },
+    "type": {
+      "enum": ["snapshot", "telemetry", "waveform", "alarm", "node", "config", "cmd_res", "cmd"]
+    },
+    "ts": { "type": "number", "description": "Timestamp Unix em milissegundos (relógio da Raspberry Pi)" },
+    "data": { "type": "object" }
+  },
+  "$defs": {
+    "TelemetryNode": {
+      "type": "object",
+      "required": ["nodeId", "slot", "status", "seq", "lastSeenTs", "temperature"],
+      "properties": {
+        "nodeId": { "type": "string", "description": "ID estável do ESP32 (chip ID / MAC eFuse)" },
+        "slot": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "status": { "enum": ["online", "stale", "offline", "unknown"] },
+        "seq": { "type": "integer", "minimum": 0 },
+        "lastSeenTs": { "type": "number" },
+        "fw": { "type": "string" },
+        "sampleRateHz": { "type": "number", "minimum": 0 },
+        "temperature": {
+          "type": "object",
+          "required": ["value", "unit", "quality"],
+          "properties": {
+            "value": { "type": ["number", "null"] },
+            "unit": { "const": "C" },
+            "quality": { "enum": ["good", "uncertain", "bad"] }
+          }
+        },
+        "vibration": {
+          "type": "object",
+          "required": ["capabilities", "quantity", "unit", "rms"],
+          "properties": {
+            "capabilities": {
+              "type": "array",
+              "items": { "enum": ["scalar", "triaxial", "spectrum"] }
+            },
+            "quantity": { "enum": ["acceleration", "velocity"] },
+            "unit": { "enum": ["g", "m/s2", "mm/s"] },
+            "rms": { "type": ["number", "null"] },
+            "peak": { "type": ["number", "null"] },
+            "axes": {
+              "type": "object",
+              "properties": {
+                "x": { "type": ["number", "null"] },
+                "y": { "type": ["number", "null"] },
+                "z": { "type": ["number", "null"] }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

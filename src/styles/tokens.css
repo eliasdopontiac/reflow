@@ -1,0 +1,110 @@
+/*
+ * Paleta Samsung (Samsung Blue #1428A0 + linguagem One UI)
+ * combinada com semântica ISA-101 (cor forte apenas em desvios).
+ * Trocar de paleta no futuro = editar apenas este arquivo.
+ */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Escala Samsung Blue */
+  --color-blue-50: #eef1fb;
+  --color-blue-100: #d6ddf5;
+  --color-blue-300: #8fa0e6;
+  --color-blue-500: #3d5bd9;
+  --color-blue-700: #1428a0;
+  --color-blue-900: #0b1660;
+  --color-blue-dark: #7b93ff;
+
+  /* Ação primária efetiva no tema */
+  --color-accent: #1428a0;
+  --color-accent-hover: #0f2082;
+  --color-accent-pressed: #0b1660;
+  --color-accent-soft: #eef1fb;
+  --color-accent-on: #ffffff;
+
+  /* Neutros One UI */
+  --color-bg: #f4f5f7;
+  --color-surface: #ffffff;
+  --color-surface-2: #eceef2;
+  --color-border: #dadde3;
+  --color-text: #111216;
+  --color-text-muted: #5b606b;
+  --color-text-disabled: #9ea3ad;
+
+  /* Semântica ISA-101 */
+  --color-ok: #1a7a50;
+  --color-ok-bg: #e7f5ee;
+  --color-info: #0b7fa8;
+  --color-info-bg: #e6f4f9;
+  --color-warn: #a66300;
+  --color-warn-bg: #fff4e0;
+  --color-alarm: #d0242b;
+  --color-alarm-bg: #fdecec;
+
+  /* Faixa operacional 40-80°C nos gráficos */
+  --color-band-bg: rgba(238, 241, 251, 0.85);
+  --color-grid-line: rgba(17, 18, 22, 0.08);
+
+  /* Séries dos 6 canais (distintas, sem âmbar/vermelho) */
+  --color-ch-1: #1428a0;
+  --color-ch-2: #0e9fb5;
+  --color-ch-3: #7a4fd6;
+  --color-ch-4: #b8378f;
+  --color-ch-5: #5e6b7d;
+  --color-ch-6: #2a9468;
+
+  /* Sombras sutis (One UI claro) */
+  --shadow-card: 0 1px 2px rgba(17, 18, 22, 0.04), 0 4px 12px rgba(17, 18, 22, 0.03);
+  --shadow-elevated: 0 8px 24px rgba(17, 18, 22, 0.08);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-blue-50: #12172e;
+  --color-blue-100: #1b2449;
+  --color-blue-300: #526bc9;
+  --color-blue-500: #6d85f0;
+  --color-blue-700: #1428a0;
+  --color-blue-900: #0b1660;
+  --color-blue-dark: #7b93ff;
+
+  --color-accent: #7b93ff;
+  --color-accent-hover: #96aaff;
+  --color-accent-pressed: #5c76eb;
+  --color-accent-soft: #171f42;
+  --color-accent-on: #090d20;
+
+  --color-bg: #000000;
+  --color-surface: #17171a;
+  --color-surface-2: #242429;
+  --color-border: #33343a;
+  --color-text: #f2f3f5;
+  --color-text-muted: #a0a4ad;
+  --color-text-disabled: #5f636b;
+
+  --color-ok: #3ccb8a;
+  --color-ok-bg: #112d21;
+  --color-info: #4cc3ec;
+  --color-info-bg: #102a35;
+  --color-warn: #ffb23f;
+  --color-warn-bg: #3a2a10;
+  --color-alarm: #ff5a5f;
+  --color-alarm-bg: #3a1416;
+
+  --color-band-bg: rgba(18, 23, 46, 0.72);
+  --color-grid-line: rgba(242, 243, 245, 0.08);
+
+  --color-ch-1: #7b93ff;
+  --color-ch-2: #3fd0e6;
+  --color-ch-3: #a98bff;
+  --color-ch-4: #f07ac9;
+  --color-ch-5: #b4becc;
+  --color-ch-6: #5fd3a0;
+
+  /* No tema escuro, separação apenas por superfície */
+  --shadow-card: none;
+  --shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.6);
+}
