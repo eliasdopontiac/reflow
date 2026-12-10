@@ -21,16 +21,35 @@ import {
   formatTemp,
   formatTimePtBR,
   formatVibration,
-  getChannelColor,
 } from '@/lib/format';
 import { useReflowStore } from '@/store/useReflowStore';
+
+const CARD_WINDOW_MS = 5 * 60_000; // 5 minutos = 60 leituras de 5 s
+
+function getConditionColor(
+  status: string,
+  band: string,
+  hasCriticalAlarm: boolean,
+  hasWarnAlarm: boolean,
+): string {
+  if (hasCriticalAlarm || status === 'offline' || band === 'hihi' || band === 'invalid') {
+    return 'var(--color-alarm)';
+  }
+  if (hasWarnAlarm || status === 'stale' || band === 'hi') {
+    return 'var(--color-warn)';
+  }
+  if (band === 'below') {
+    return 'var(--color-info)';
+  }
+  // Operação nominal (ISA-101): neutro técnico discreto, sem cor diferente por card
+  return 'var(--color-text-muted)';
+}
 
 export function OverviewPage() {
   const nodes = useReflowStore((s) => s.nodes);
   const config = useReflowStore((s) => s.config);
   const alarms = useReflowStore((s) => s.alarms);
   const hub = useReflowStore((s) => s.hub);
-  const theme = useReflowStore((s) => s.theme);
   const connectionStatus = useReflowStore((s) => s.connectionStatus);
   const telemetryTick = useReflowStore((s) => s.telemetryTick);
   const lastMessageTs = useReflowStore((s) => s.lastMessageTs);
@@ -84,7 +103,7 @@ export function OverviewPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Visão Geral</h1>
           <p className="text-sm mt-0.5" style={{ color: 'var(--color-text-muted)' }}>
-            Monitoramento simultâneo dos 6 canais ESP32 · Faixa térmica nominal 40,0 – 80,0 °C
+            3 regiões × par Motor TOP / BOT (6 ESP32 · leitura 5 s) · Faixa nominal 40,0 – 80,0 °C
           </p>
         </div>
         <Link
@@ -155,111 +174,194 @@ export function OverviewPage() {
         </div>
       </section>
 
-      {/* Grid dos 6 ESP32 com Sparklines */}
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {(config?.nodes ?? []).map((cfg) => {
-          const node = nodes.find((n) => n.slot === cfg.slot);
-          const status = node?.status ?? 'offline';
-          const quality = node?.temperature.quality ?? 'bad';
-          const tempVal = node?.temperature.value ?? null;
-          const band =
-            status === 'online' && quality !== 'bad'
-              ? classifyThermalBand(tempVal, cfg.thresholds)
-              : 'invalid';
+      {/* 3 Colunas de Região (Região 01, 02, 03) — cada uma com par Motor TOP (cima) e Motor BOT (baixo) */}
+      <section className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+        {[1, 2, 3].map((regionNum) => {
+          const regionCfgs = (config?.nodes ?? []).filter((c) => c.region === regionNum);
+          const topCfg = regionCfgs.find((c) => c.position === 'top') ?? regionCfgs[0];
+          const botCfg = regionCfgs.find((c) => c.position === 'bot') ?? regionCfgs[1];
+          const pair = [topCfg, botCfg].filter((c): c is NonNullable<typeof c> => Boolean(c));
 
-          void telemetryTick;
-          const series = globalBufferPool.get(cfg.slot).extractWindow(60_000, lastMessageTs ?? undefined);
-          const stats = globalBufferPool.get(cfg.slot).computeTempStats(60_000, lastMessageTs ?? undefined);
-
-          const slotAlarms = activeAlarms.filter((a) => a.slot === cfg.slot);
-          const hasUnacked = slotAlarms.some(
-            (a) => a.state === 'active_unacked' || a.state === 'cleared_unacked',
-          );
-          const isCritical = slotAlarms.some(
-            (a) => a.severity === 'hihi' || a.severity === 'comm' || a.severity === 'fault',
-          );
-          const isWarn = !isCritical && slotAlarms.some((a) => a.severity === 'hi');
-          const dimmed = piDown || status !== 'online';
-
-          const vib = node?.vibration;
-          let vibVal: number | null = vib?.rms ?? null;
-          let vibUnit: 'g' | 'm/s2' | 'mm/s' = vib?.unit ?? 'g';
-          if (vib && vibVal !== null && vib.quantity === 'acceleration' && (vib.unit === 'g' || vib.unit === 'm/s2')) {
-            vibVal = convertAccelerationUnit(vibVal, vib.unit, accelUnit);
-            vibUnit = accelUnit;
-          }
+          const topNode = topCfg ? nodes.find((n) => n.slot === topCfg.slot) : undefined;
+          const botNode = botCfg ? nodes.find((n) => n.slot === botCfg.slot) : undefined;
+          const topT =
+            topNode?.status === 'online' && topNode.temperature.quality !== 'bad'
+              ? topNode.temperature.value
+              : null;
+          const botT =
+            botNode?.status === 'online' && botNode.temperature.quality !== 'bad'
+              ? botNode.temperature.value
+              : null;
+          const deltaRegion = topT !== null && botT !== null ? Math.abs(topT - botT) : null;
 
           return (
             <div
-              key={cfg.slot}
-              className={cn(
-                'surface-card flex flex-col justify-between p-5 transition-colors',
-                hasUnacked && isCritical && 'alarm-blink-critical',
-                hasUnacked && isWarn && 'alarm-blink-warn',
-              )}
+              key={regionNum}
+              className="flex flex-col gap-3 rounded-[24px] border p-3.5"
               style={{
-                backgroundColor: isCritical
-                  ? 'var(--color-alarm-bg)'
-                  : isWarn
-                    ? 'var(--color-warn-bg)'
-                    : 'var(--color-surface)',
-                borderColor: isCritical
-                  ? 'var(--color-alarm)'
-                  : isWarn
-                    ? 'var(--color-warn)'
-                    : 'var(--color-border)',
+                backgroundColor: 'var(--color-surface-2)',
+                borderColor: 'var(--color-border)',
               }}
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="h-2.5 w-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: getChannelColor(cfg.slot, theme) }}
-                    />
-                    <span className="font-telemetry text-xs font-semibold" style={{ color: 'var(--color-text-muted)' }}>
-                      CH{cfg.slot} · {cfg.usbPath}
-                    </span>
-                  </div>
-                  <h2 className="truncate text-base font-semibold mt-0.5">{cfg.label}</h2>
+              {/* Cabeçalho da Região */}
+              <div className="flex items-center justify-between px-1.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold tracking-tight">Região 0{regionNum}</span>
+                  <span
+                    className="rounded-lg px-2 py-0.5 text-[11px] font-medium"
+                    style={{
+                      backgroundColor: 'var(--color-surface)',
+                      color: 'var(--color-text-muted)',
+                    }}
+                  >
+                    TOP + BOT
+                  </span>
                 </div>
-                <NodeStatusBadge status={status} quality={quality} />
-              </div>
-
-              <div className={cn('mt-4 flex items-baseline justify-between gap-2', dimmed && 'opacity-45')}>
-                <div>
-                  <div className="font-telemetry text-3xl font-bold tracking-tight">
-                    {formatTemp(tempVal)}
-                  </div>
-                  <div className="font-telemetry text-xs mt-0.5" style={{ color: 'var(--color-text-muted)' }}>
-                    {formatRateCPerMin(stats.ratePerMin)} · Mín {formatNumberPtBR(stats.min, 1)} / Máx{' '}
-                    {formatNumberPtBR(stats.max, 1)}
-                  </div>
-                </div>
-                <ThermalBandBadge band={band} />
-              </div>
-
-              <div className={cn('mt-3', dimmed && 'opacity-45')}>
-                <Sparkline
-                  values={series.temp}
-                  color={getChannelColor(cfg.slot, theme)}
-                  bandLow={cfg.thresholds.tempLowInfoC}
-                  bandHigh={cfg.thresholds.tempHihiC}
-                />
-              </div>
-
-              <div
-                className={cn('mt-3 flex items-center justify-between border-t pt-3 text-xs', dimmed && 'opacity-45')}
-                style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-muted)' }}
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <Activity className="h-3.5 w-3.5" />
-                  Vibração RMS
-                </span>
-                <span className="font-telemetry font-semibold" style={{ color: 'var(--color-text)' }}>
-                  {vib ? formatVibration(vibVal, vibUnit, 2) : 'Indisponível'}
+                <span className="font-telemetry text-xs font-semibold" style={{ color: 'var(--color-text-muted)' }}>
+                  ΔT {deltaRegion !== null ? `${formatNumberPtBR(deltaRegion, 1)} °C` : '—'}
                 </span>
               </div>
+
+              {/* Cards Motor TOP e Motor BOT */}
+              {pair.map((cfg) => {
+                const node = nodes.find((n) => n.slot === cfg.slot);
+                const status = node?.status ?? 'offline';
+                const quality = node?.temperature.quality ?? 'bad';
+                const tempVal = node?.temperature.value ?? null;
+                const band =
+                  status === 'online' && quality !== 'bad'
+                    ? classifyThermalBand(tempVal, cfg.thresholds)
+                    : 'invalid';
+
+                void telemetryTick;
+                const series = globalBufferPool
+                  .get(cfg.slot)
+                  .extractWindow(CARD_WINDOW_MS, lastMessageTs ?? undefined);
+                const stats = globalBufferPool
+                  .get(cfg.slot)
+                  .computeTempStats(CARD_WINDOW_MS, lastMessageTs ?? undefined);
+
+                const slotAlarms = activeAlarms.filter((a) => a.slot === cfg.slot);
+                const hasUnacked = slotAlarms.some(
+                  (a) => a.state === 'active_unacked' || a.state === 'cleared_unacked',
+                );
+                const isCritical = slotAlarms.some(
+                  (a) => a.severity === 'hihi' || a.severity === 'comm' || a.severity === 'fault',
+                );
+                const isWarn = !isCritical && slotAlarms.some((a) => a.severity === 'hi');
+                const dimmed = piDown || status !== 'online';
+                const conditionColor = getConditionColor(status, band, isCritical, isWarn);
+
+                const vib = node?.vibration;
+                let vibVal: number | null = vib?.rms ?? null;
+                let vibUnit: 'g' | 'm/s2' | 'mm/s' = vib?.unit ?? 'g';
+                if (
+                  vib &&
+                  vibVal !== null &&
+                  vib.quantity === 'acceleration' &&
+                  (vib.unit === 'g' || vib.unit === 'm/s2')
+                ) {
+                  vibVal = convertAccelerationUnit(vibVal, vib.unit, accelUnit);
+                  vibUnit = accelUnit;
+                }
+
+                return (
+                  <div
+                    key={cfg.slot}
+                    className={cn(
+                      'surface-card flex flex-col justify-between p-4 transition-colors',
+                      hasUnacked && isCritical && 'alarm-blink-critical',
+                      hasUnacked && isWarn && 'alarm-blink-warn',
+                    )}
+                    style={{
+                      backgroundColor: isCritical
+                        ? 'var(--color-alarm-bg)'
+                        : isWarn
+                          ? 'var(--color-warn-bg)'
+                          : 'var(--color-surface)',
+                      borderColor: isCritical
+                        ? 'var(--color-alarm)'
+                        : isWarn
+                          ? 'var(--color-warn)'
+                          : 'var(--color-border)',
+                    }}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="font-telemetry rounded-md px-2 py-0.5 text-[11px] font-bold uppercase"
+                            style={{
+                              backgroundColor: 'var(--color-surface-2)',
+                              color: 'var(--color-text)',
+                            }}
+                          >
+                            Motor {cfg.position.toUpperCase()}
+                          </span>
+                          <span
+                            className="font-telemetry text-[11px]"
+                            style={{ color: 'var(--color-text-muted)' }}
+                          >
+                            CH{cfg.slot} · {cfg.usbPath}
+                          </span>
+                        </div>
+                      </div>
+                      <NodeStatusBadge status={status} quality={quality} compact />
+                    </div>
+
+                    <div
+                      className={cn(
+                        'mt-3 flex items-baseline justify-between gap-2',
+                        dimmed && 'opacity-45',
+                      )}
+                    >
+                      <div>
+                        <div className="font-telemetry text-3xl font-bold tracking-tight">
+                          {formatTemp(tempVal)}
+                        </div>
+                        <div
+                          className="font-telemetry text-[11px] mt-0.5"
+                          style={{ color: 'var(--color-text-muted)' }}
+                        >
+                          {formatRateCPerMin(stats.ratePerMin)} · Mín {formatNumberPtBR(stats.min, 1)} / Máx{' '}
+                          {formatNumberPtBR(stats.max, 1)}
+                        </div>
+                      </div>
+                      <ThermalBandBadge band={band} />
+                    </div>
+
+                    <div className={cn('mt-3', dimmed && 'opacity-45')}>
+                      <Sparkline
+                        values={series.temp}
+                        color={conditionColor}
+                        bandLow={cfg.thresholds.tempLowInfoC}
+                        hiLimit={cfg.thresholds.tempHiC}
+                        hihiLimit={cfg.thresholds.tempHihiC}
+                        windowLabel="5 min · 5 s"
+                      />
+                    </div>
+
+                    <div
+                      className={cn(
+                        'mt-2.5 flex items-center justify-between border-t pt-2.5 text-xs',
+                        dimmed && 'opacity-45',
+                      )}
+                      style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-muted)' }}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Activity className="h-3.5 w-3.5" />
+                        Vibração RMS
+                      </span>
+                      <span
+                        className="font-telemetry font-semibold"
+                        style={{ color: 'var(--color-text)' }}
+                      >
+                        {vib ? formatVibration(vibVal, vibUnit, 2) : 'Indisponível'}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           );
         })}
@@ -284,12 +386,21 @@ export function OverviewPage() {
           <div className="space-y-3">
             {(config?.nodes ?? []).map((cfg) => {
               const node = nodes.find((n) => n.slot === cfg.slot);
-              const val = node?.status === 'online' && node.temperature.quality !== 'bad' ? node.temperature.value : null;
+              const status = node?.status ?? 'offline';
+              const val = status === 'online' && node?.temperature.quality !== 'bad' ? node?.temperature.value ?? null : null;
+              const band = val !== null ? classifyThermalBand(val, cfg.thresholds) : 'invalid';
               const pct = val !== null ? Math.max(0, Math.min(100, val)) : 0;
-              const color = getChannelColor(cfg.slot, theme);
+              const barColor =
+                band === 'hihi' || status === 'offline'
+                  ? 'var(--color-alarm)'
+                  : band === 'hi' || status === 'stale'
+                    ? 'var(--color-warn)'
+                    : band === 'below'
+                      ? 'var(--color-info)'
+                      : 'var(--color-text-muted)';
 
               return (
-                <div key={cfg.slot} className="grid grid-cols-[110px_1fr_68px] items-center gap-3 text-xs">
+                <div key={cfg.slot} className="grid grid-cols-[120px_1fr_68px] items-center gap-3 text-xs">
                   <span className="truncate font-medium">
                     CH{cfg.slot} · {cfg.label}
                   </span>
@@ -306,8 +417,8 @@ export function OverviewPage() {
                           patternTransform="rotate(45 0 0)"
                           patternUnits="userSpaceOnUse"
                         >
-                          <rect width="8" height="8" fill={color} fillOpacity="0.22" />
-                          <line x1="0" y1="0" x2="0" y2="8" stroke={color} strokeWidth="2.5" strokeOpacity="0.65" />
+                          <rect width="8" height="8" fill={barColor} fillOpacity="0.22" />
+                          <line x1="0" y1="0" x2="0" y2="8" stroke={barColor} strokeWidth="2.5" strokeOpacity="0.65" />
                         </pattern>
                       </defs>
                       <rect

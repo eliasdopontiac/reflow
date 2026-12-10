@@ -28,9 +28,11 @@ import {
   formatTemp,
   formatTimePtBR,
   formatVibration,
-  getChannelColor,
 } from '@/lib/format';
 import { useReflowStore } from '@/store/useReflowStore';
+
+const KIOSK_CARD_PEAK_WINDOW_MS = 5 * 60_000; // pico de 5 min no Bullet Chart
+const KIOSK_DRAWER_WINDOW_MS = 10 * 60_000; // 10 min = 120 leituras de 5 s na gaveta
 
 interface DisplayKioskProps {
   /** Quando embutido no DisplayPreview, não altera o tema global do documento */
@@ -97,13 +99,13 @@ export function DisplayKiosk({ embeddedTheme }: DisplayKioskProps) {
     if (selectedSlot === null) return null;
     // Depende de telemetryTick para atualizar no ritmo do stream
     void telemetryTick;
-    return globalBufferPool.get(selectedSlot).extractWindow(60_000, lastMessageTs ?? undefined);
+    return globalBufferPool.get(selectedSlot).extractWindow(KIOSK_DRAWER_WINDOW_MS, lastMessageTs ?? undefined);
   }, [selectedSlot, telemetryTick, lastMessageTs]);
 
   const selectedStats = useMemo(() => {
     if (selectedSlot === null) return null;
     void telemetryTick;
-    return globalBufferPool.get(selectedSlot).computeTempStats(60_000, lastMessageTs ?? undefined);
+    return globalBufferPool.get(selectedSlot).computeTempStats(KIOSK_DRAWER_WINDOW_MS, lastMessageTs ?? undefined);
   }, [selectedSlot, telemetryTick, lastMessageTs]);
 
   const uplotData: uPlot.AlignedData = useMemo(() => {
@@ -198,139 +200,210 @@ export function DisplayKiosk({ embeddedTheme }: DisplayKioskProps) {
 
       <ConnectionBanner compact />
 
-      {/* Grid Principal 3x2 — Zero Scroll */}
-      <main className="grid flex-1 min-h-0 grid-cols-3 grid-rows-2 gap-2.5 p-2.5">
-        {(config?.nodes ?? []).map((cfg) => {
-          const node = nodes.find((n) => n.slot === cfg.slot);
-          const status = node?.status ?? 'offline';
-          const quality = node?.temperature.quality ?? 'bad';
-          const tempVal = node?.temperature.value ?? null;
-          const band =
-            status === 'online' && quality !== 'bad'
-              ? classifyThermalBand(tempVal, cfg.thresholds)
-              : 'invalid';
+      {/* Grid Principal: 3 Colunas (Regiões 1, 2, 3) × 2 Linhas (Motor TOP em cima, Motor BOT em baixo) */}
+      <main className="grid flex-1 min-h-0 grid-cols-3 gap-2.5 p-2.5">
+        {[1, 2, 3].map((regionNum) => {
+          const regionNodes = (config?.nodes ?? []).filter((n) => n.region === regionNum);
+          const topCfg = regionNodes.find((n) => n.position === 'top') ?? regionNodes[0];
+          const botCfg = regionNodes.find((n) => n.position === 'bot') ?? regionNodes[1];
+          const pair = [topCfg, botCfg].filter((c): c is NonNullable<typeof c> => Boolean(c));
 
-          const alarmInfo = slotAlarmMap.get(cfg.slot);
-          const isCritical =
-            alarmInfo?.severity === 'hihi' ||
-            alarmInfo?.severity === 'comm' ||
-            alarmInfo?.severity === 'fault';
-          const isWarn = alarmInfo?.severity === 'hi';
-          const dimmed = piDown || status !== 'online';
-
-          // Vibração na unidade configurada (somente g <-> m/s², nunca mm/s derivado)
-          const vib = node?.vibration;
-          let vibVal: number | null = vib?.rms ?? null;
-          let vibUnit: 'g' | 'm/s2' | 'mm/s' = vib?.unit ?? 'g';
-          if (vib && vibVal !== null && vib.quantity === 'acceleration' && (vib.unit === 'g' || vib.unit === 'm/s2')) {
-            vibVal = convertAccelerationUnit(vibVal, vib.unit, accelUnit);
-            vibUnit = accelUnit;
-          }
-
-          // Barra de progresso térmica (escala 20°C..90°C)
-          const pct =
-            tempVal !== null ? Math.max(0, Math.min(100, ((tempVal - 20) / (cfg.thresholds.tempHihiC + 10 - 20)) * 100)) : 0;
-          const hiTickPct = ((cfg.thresholds.tempHiC - 20) / (cfg.thresholds.tempHihiC + 10 - 20)) * 100;
-          const hihiTickPct = ((cfg.thresholds.tempHihiC - 20) / (cfg.thresholds.tempHihiC + 10 - 20)) * 100;
-
-          const barColor =
-            band === 'hihi'
-              ? 'var(--color-alarm)'
-              : band === 'hi'
-                ? 'var(--color-warn)'
-                : band === 'below'
-                  ? 'var(--color-info)'
-                  : getChannelColor(cfg.slot, theme);
+          const topNode = topCfg ? nodes.find((n) => n.slot === topCfg.slot) : undefined;
+          const botNode = botCfg ? nodes.find((n) => n.slot === botCfg.slot) : undefined;
+          const topT =
+            topNode?.status === 'online' && topNode.temperature.quality !== 'bad'
+              ? topNode.temperature.value
+              : null;
+          const botT =
+            botNode?.status === 'online' && botNode.temperature.quality !== 'bad'
+              ? botNode.temperature.value
+              : null;
+          const deltaRegion = topT !== null && botT !== null ? Math.abs(topT - botT) : null;
 
           return (
-            <button
-              key={cfg.slot}
-              type="button"
-              onClick={() => setSelectedSlot(cfg.slot)}
-              className={cn(
-                'relative flex flex-col justify-between rounded-[20px] border p-3 text-left transition-transform active:scale-[0.98]',
-                alarmInfo?.unacked && isCritical && 'alarm-blink-critical',
-                alarmInfo?.unacked && isWarn && 'alarm-blink-warn',
-              )}
-              style={{
-                backgroundColor: isCritical
-                  ? 'var(--color-alarm-bg)'
-                  : isWarn
-                    ? 'var(--color-warn-bg)'
-                    : 'var(--color-surface)',
-                borderColor: isCritical
-                  ? 'var(--color-alarm)'
-                  : isWarn
-                    ? 'var(--color-warn)'
-                    : 'var(--color-border)',
-                borderWidth: alarmInfo ? 2 : 1,
-              }}
-            >
-              {/* Topo do card: CH + nome + status */}
-              <div className="flex items-start justify-between gap-1.5 min-w-0">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: getChannelColor(cfg.slot, theme) }}
-                    />
-                    <span className="font-telemetry text-[11px] font-semibold" style={{ color: 'var(--color-text-muted)' }}>
-                      CH{cfg.slot}
-                    </span>
-                  </div>
-                  <div className="truncate text-xs font-semibold leading-tight mt-0.5">
-                    {cfg.label}
-                  </div>
-                </div>
-                <NodeStatusBadge status={status} quality={quality} compact />
-              </div>
-
-              {/* Valor principal de temperatura */}
-              <div className={cn('my-auto py-1', dimmed && 'opacity-45')}>
-                <div className="flex items-baseline justify-between gap-1.5 min-w-0">
-                  <span className="font-telemetry text-2xl lg:text-3xl font-bold tracking-tight leading-none truncate">
-                    {formatTemp(tempVal)}
-                  </span>
-                  <ThermalBandBadge band={band} compact />
-                </div>
-
-                {/* Barra térmica até HIHI */}
-                <div
-                  className="relative mt-2 h-2 w-full overflow-hidden rounded-full"
-                  style={{ backgroundColor: 'var(--color-surface-2)' }}
-                >
-                  <div
-                    className="h-full rounded-full"
-                    style={{ width: `${pct}%`, backgroundColor: barColor }}
-                  />
-                  <div
-                    className="absolute top-0 bottom-0 w-0.5"
-                    style={{ left: `${hiTickPct}%`, backgroundColor: 'var(--color-warn)' }}
-                  />
-                  <div
-                    className="absolute top-0 bottom-0 w-0.5"
-                    style={{ left: `${hihiTickPct}%`, backgroundColor: 'var(--color-alarm)' }}
-                  />
-                </div>
-              </div>
-
-              {/* Rodapé do card: Vibração RMS */}
+            <div key={regionNum} className="flex min-h-0 flex-col gap-1.5">
+              {/* Cabeçalho compacto da Região */}
               <div
-                className={cn(
-                  'flex items-center justify-between text-[11px] pt-1 border-t',
-                  dimmed && 'opacity-45',
-                )}
-                style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-muted)' }}
+                className="flex shrink-0 items-center justify-between rounded-xl px-2.5 py-1 text-[11px]"
+                style={{ backgroundColor: 'var(--color-surface-2)' }}
               >
-                <span className="inline-flex items-center gap-1">
-                  <Activity className="h-3 w-3" />
-                  Vib RMS
-                </span>
-                <span className="font-telemetry font-semibold" style={{ color: 'var(--color-text)' }}>
-                  {vib ? formatVibration(vibVal, vibUnit, 2) : 'Indisponível'}
+                <span className="font-bold tracking-tight">Região 0{regionNum}</span>
+                <span className="font-telemetry" style={{ color: 'var(--color-text-muted)' }}>
+                  ΔT {deltaRegion !== null ? `${formatNumberPtBR(deltaRegion, 1)} °C` : '—'}
                 </span>
               </div>
-            </button>
+
+              {/* Par TOP (superior) + BOT (inferior) */}
+              <div className="grid flex-1 min-h-0 grid-rows-2 gap-2">
+                {pair.map((cfg) => {
+                  const node = nodes.find((n) => n.slot === cfg.slot);
+                  const status = node?.status ?? 'offline';
+                  const quality = node?.temperature.quality ?? 'bad';
+                  const tempVal = node?.temperature.value ?? null;
+                  const band =
+                    status === 'online' && quality !== 'bad'
+                      ? classifyThermalBand(tempVal, cfg.thresholds)
+                      : 'invalid';
+
+                  const alarmInfo = slotAlarmMap.get(cfg.slot);
+                  const isCritical =
+                    alarmInfo?.severity === 'hihi' ||
+                    alarmInfo?.severity === 'comm' ||
+                    alarmInfo?.severity === 'fault';
+                  const isWarn = alarmInfo?.severity === 'hi';
+                  const dimmed = piDown || status !== 'online';
+
+                  const vib = node?.vibration;
+                  let vibVal: number | null = vib?.rms ?? null;
+                  let vibUnit: 'g' | 'm/s2' | 'mm/s' = vib?.unit ?? 'g';
+                  if (
+                    vib &&
+                    vibVal !== null &&
+                    vib.quantity === 'acceleration' &&
+                    (vib.unit === 'g' || vib.unit === 'm/s2')
+                  ) {
+                    vibVal = convertAccelerationUnit(vibVal, vib.unit, accelUnit);
+                    vibUnit = accelUnit;
+                  }
+
+                  void telemetryTick;
+                  const cardStats = globalBufferPool
+                    .get(cfg.slot)
+                    .computeTempStats(KIOSK_CARD_PEAK_WINDOW_MS, lastMessageTs ?? undefined);
+                  const scaleMin = 20;
+                  const scaleMax = cfg.thresholds.tempHihiC + 10;
+                  const toPct = (v: number) =>
+                    Math.max(0, Math.min(100, ((v - scaleMin) / (scaleMax - scaleMin)) * 100));
+
+                  const pct = tempVal !== null ? toPct(tempVal) : 0;
+                  const bandStartPct = toPct(cfg.thresholds.tempLowInfoC);
+                  const bandEndPct = toPct(cfg.thresholds.tempHihiC);
+                  const hiTickPct = toPct(cfg.thresholds.tempHiC);
+                  const hihiTickPct = toPct(cfg.thresholds.tempHihiC);
+                  const peakPct = cardStats.max !== null ? toPct(cardStats.max) : null;
+
+                  const barColor =
+                    band === 'hihi' || isCritical
+                      ? 'var(--color-alarm)'
+                      : band === 'hi' || isWarn || status === 'stale'
+                        ? 'var(--color-warn)'
+                        : band === 'below'
+                          ? 'var(--color-info)'
+                          : 'var(--color-text-muted)';
+
+                  return (
+                    <button
+                      key={cfg.slot}
+                      type="button"
+                      onClick={() => setSelectedSlot(cfg.slot)}
+                      className={cn(
+                        'relative flex flex-col justify-between rounded-[18px] border p-2.5 text-left transition-transform active:scale-[0.98]',
+                        alarmInfo?.unacked && isCritical && 'alarm-blink-critical',
+                        alarmInfo?.unacked && isWarn && 'alarm-blink-warn',
+                      )}
+                      style={{
+                        backgroundColor: isCritical
+                          ? 'var(--color-alarm-bg)'
+                          : isWarn
+                            ? 'var(--color-warn-bg)'
+                            : 'var(--color-surface)',
+                        borderColor: isCritical
+                          ? 'var(--color-alarm)'
+                          : isWarn
+                            ? 'var(--color-warn)'
+                            : 'var(--color-border)',
+                        borderWidth: alarmInfo ? 2 : 1,
+                      }}
+                    >
+                      {/* Topo: TOP/BOT + slot + status */}
+                      <div className="flex items-center justify-between gap-1.5 min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className="font-telemetry rounded px-1.5 py-0.5 text-[10px] font-bold leading-none uppercase"
+                            style={{
+                              backgroundColor: 'var(--color-surface-2)',
+                              color: 'var(--color-text)',
+                            }}
+                          >
+                            {cfg.position === 'top' ? 'TOP' : 'BOT'}
+                          </span>
+                          <span
+                            className="font-telemetry text-[10px] truncate"
+                            style={{ color: 'var(--color-text-muted)' }}
+                          >
+                            Motor {cfg.position.toUpperCase()}
+                          </span>
+                        </div>
+                        <NodeStatusBadge status={status} quality={quality} compact />
+                      </div>
+
+                      {/* Valor principal de temperatura */}
+                      <div className={cn('my-auto py-0.5', dimmed && 'opacity-45')}>
+                        <div className="flex items-baseline justify-between gap-1.5 min-w-0">
+                          <span className="font-telemetry text-2xl lg:text-3xl font-bold tracking-tight leading-none truncate">
+                            {formatTemp(tempVal)}
+                          </span>
+                          <ThermalBandBadge band={band} compact />
+                        </div>
+
+                        {/* Bullet Chart térmico */}
+                        <div
+                          className="relative mt-1.5 h-2 w-full overflow-hidden rounded-full"
+                          style={{ backgroundColor: 'var(--color-surface-2)' }}
+                        >
+                          <div
+                            className="absolute top-0 bottom-0"
+                            style={{
+                              left: `${bandStartPct}%`,
+                              width: `${Math.max(0, bandEndPct - bandStartPct)}%`,
+                              backgroundColor: 'var(--color-band-bg)',
+                            }}
+                          />
+                          <div
+                            className="relative h-full rounded-full"
+                            style={{ width: `${pct}%`, backgroundColor: barColor }}
+                          />
+                          {peakPct !== null && (
+                            <div
+                              className="absolute top-0 bottom-0 w-0.5 opacity-80"
+                              style={{ left: `${peakPct}%`, backgroundColor: 'var(--color-text)' }}
+                            />
+                          )}
+                          <div
+                            className="absolute top-0 bottom-0 w-0.5"
+                            style={{ left: `${hiTickPct}%`, backgroundColor: 'var(--color-warn)' }}
+                          />
+                          <div
+                            className="absolute top-0 bottom-0 w-0.5"
+                            style={{ left: `${hihiTickPct}%`, backgroundColor: 'var(--color-alarm)' }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Rodapé: Vibração RMS */}
+                      <div
+                        className={cn(
+                          'flex items-center justify-between text-[11px] pt-1 border-t',
+                          dimmed && 'opacity-45',
+                        )}
+                        style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-muted)' }}
+                      >
+                        <span className="inline-flex items-center gap-1">
+                          <Activity className="h-3 w-3" />
+                          Vib RMS
+                        </span>
+                        <span
+                          className="font-telemetry font-semibold"
+                          style={{ color: 'var(--color-text)' }}
+                        >
+                          {vib ? formatVibration(vibVal, vibUnit, 2) : 'Indisponível'}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           );
         })}
       </main>
@@ -440,7 +513,7 @@ export function DisplayKiosk({ embeddedTheme }: DisplayKioskProps) {
                 </div>
                 <div className="surface-card p-2.5">
                   <div className="text-[11px]" style={{ color: 'var(--color-text-muted)' }}>
-                    Mín / Máx (60s)
+                    Mín / Máx (10 min)
                   </div>
                   <div className="font-telemetry text-sm font-semibold mt-1">
                     {formatNumberPtBR(selectedStats?.min, 1)} / {formatNumberPtBR(selectedStats?.max, 1)} °C
@@ -468,10 +541,10 @@ export function DisplayKiosk({ embeddedTheme }: DisplayKioskProps) {
                 </div>
               </div>
 
-              {/* Gráfico 60s uPlot (~10 FPS no kiosk) */}
+              {/* Gráfico 10 min uPlot (leituras a cada 5 s com pontos discretos) */}
               <div className="surface-card flex flex-1 min-h-0 flex-col p-2.5">
                 <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="font-semibold">Temperatura — Últimos 60 segundos</span>
+                  <span className="font-semibold">Temperatura — Últimos 10 minutos (5 s)</span>
                   <span className="font-telemetry text-[11px]" style={{ color: 'var(--color-text-muted)' }}>
                     Faixa {formatNumberPtBR(selectedCfg.thresholds.tempLowInfoC, 0)}–
                     {formatNumberPtBR(selectedCfg.thresholds.tempHihiC, 0)} °C · HI{' '}
@@ -484,14 +557,23 @@ export function DisplayKiosk({ embeddedTheme }: DisplayKioskProps) {
                     series={[
                       {
                         label: selectedCfg.label,
-                        stroke: getChannelColor(selectedCfg.slot, theme),
-                        width: 2.5,
+                        stroke:
+                          selectedNode?.status === 'offline' ||
+                          (selectedNode?.temperature.value ?? 0) > selectedCfg.thresholds.tempHihiC
+                            ? theme === 'dark' ? '#FF5A5F' : '#D0242B'
+                            : (selectedNode?.temperature.value ?? 0) >= selectedCfg.thresholds.tempHiC
+                              ? theme === 'dark' ? '#FFB23F' : '#A66300'
+                              : (selectedNode?.temperature.value ?? 50) < selectedCfg.thresholds.tempLowInfoC
+                                ? theme === 'dark' ? '#4CC3EC' : '#0B7FA8'
+                                : theme === 'dark' ? '#7B93FF' : '#1428A0',
+                        width: 2.2,
                       },
                     ]}
                     height={160}
                     yRange={[20, 100]}
                     yUnit="°C"
                     theme={theme}
+                    showPoints
                     thermalGuide={{
                       lowInfoC: selectedCfg.thresholds.tempLowInfoC,
                       hiC: selectedCfg.thresholds.tempHiC,
@@ -503,25 +585,25 @@ export function DisplayKiosk({ embeddedTheme }: DisplayKioskProps) {
                 </div>
               </div>
 
-              {/* Barra inferior de troca rápida CH1..CH6 + Reconhecer */}
+              {/* Barra inferior de troca rápida R1..R3 TOP/BOT + Reconhecer */}
               <div className="flex shrink-0 items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
-                  {[1, 2, 3, 4, 5, 6].map((slot) => (
+                  {(config?.nodes ?? []).map((n) => (
                     <button
-                      key={slot}
+                      key={n.slot}
                       type="button"
-                      onClick={() => setSelectedSlot(slot)}
-                      className="min-h-[48px] min-w-[48px] rounded-2xl border font-telemetry text-sm font-bold active:scale-95"
+                      onClick={() => setSelectedSlot(n.slot)}
+                      className="min-h-[48px] px-2.5 rounded-2xl border font-telemetry text-xs font-bold active:scale-95"
                       style={{
                         backgroundColor:
-                          selectedSlot === slot ? 'var(--color-accent)' : 'var(--color-surface)',
+                          selectedSlot === n.slot ? 'var(--color-accent)' : 'var(--color-surface)',
                         borderColor:
-                          selectedSlot === slot ? 'var(--color-accent)' : 'var(--color-border)',
+                          selectedSlot === n.slot ? 'var(--color-accent)' : 'var(--color-border)',
                         color:
-                          selectedSlot === slot ? 'var(--color-accent-on)' : 'var(--color-text)',
+                          selectedSlot === n.slot ? 'var(--color-accent-on)' : 'var(--color-text)',
                       }}
                     >
-                      CH{slot}
+                      R{n.region} {n.position.toUpperCase()}
                     </button>
                   ))}
                 </div>

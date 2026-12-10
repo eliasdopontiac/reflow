@@ -77,16 +77,21 @@ export const NodeThresholdsSchema = z.object({
   tempHiC: z.number().default(75.0),
   tempHihiC: z.number().default(80.0),
   tempHysteresisC: z.number().min(0).default(1.0),
-  alarmDelayMs: z.number().int().min(0).default(3000),
+  alarmDelayMs: z.number().int().min(0).default(10000),
   vibHi: z.number().nullable().default(null),
   vibHihi: z.number().nullable().default(null),
   vibEnabled: z.boolean().default(false),
 });
 export type NodeThresholds = z.infer<typeof NodeThresholdsSchema>;
 
+export const MotorPositionSchema = z.enum(['top', 'bot']);
+export type MotorPosition = z.infer<typeof MotorPositionSchema>;
+
 export const NodeConfigSchema = z.object({
   nodeId: z.string().min(1),
   slot: z.number().int().min(1).max(6),
+  region: z.number().int().min(1).max(3).default(1),
+  position: MotorPositionSchema.default('top'),
   label: z.string().min(1).max(40),
   usbPath: z.string(),
   expectedChipId: z.string().optional(),
@@ -105,7 +110,7 @@ export const ConfigAuditEntrySchema = z.object({
 export type ConfigAuditEntry = z.infer<typeof ConfigAuditEntrySchema>;
 
 export const SystemConfigSchema = z.object({
-  staleTimeoutMs: z.number().int().min(500).default(3000),
+  staleTimeoutMs: z.number().int().min(1000).default(15000),
   displayAccelUnit: z.enum(['g', 'm/s2']).default('g'),
   retentionDays: z.number().int().min(1).default(30),
   nodes: z.array(NodeConfigSchema),

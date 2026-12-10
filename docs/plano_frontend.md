@@ -89,8 +89,8 @@ Uma regra só, aplicada igual em gráficos, cards e alarmes. Os **valores padrã
 
 ### 2.5. Alarmes (modelo ISA-18.2) 🔗
 - **Estados:** `Normal` → `Ativo não reconhecido` → `Ativo reconhecido` → `Normalizado não reconhecido` → `Normal`.
-- **Anti-oscilação:** cada limite tem **histerese** (padrão `1,0 °C`) e **atraso de ativação** (padrão `3 s`). Exemplo: o HIHI ativa acima de 80,0 °C por 3 s e só normaliza abaixo de 79,0 °C.
-- **Dado parado / perda de comunicação:** um nó sem pacote há mais de `N × período esperado` (padrão 3 s) vira **`stale`** (valor esmaecido + ícone de relógio). Se a porta USB some, vira **`offline`** (alarme de comunicação). **Um valor parado nunca aparece como se fosse atual.**
+- **Anti-oscilação:** cada limite tem **histerese** (padrão `1,0 °C`) e **atraso de ativação** (padrão `10 s`, equivalente a 2 leituras consecutivas de 5 s). Exemplo: o HIHI ativa acima de 80,0 °C por 10 s e só normaliza abaixo de 79,0 °C.
+- **Dado parado / perda de comunicação:** um nó sem pacote há mais de `3 × período esperado` (padrão **15 s** para leitura a cada 5 s) vira **`stale`** (valor esmaecido + ícone de relógio). Se a porta USB some, vira **`offline`** (alarme de comunicação). **Um valor parado nunca aparece como se fosse atual.**
 - **Perda de pacotes:** o front calcula a taxa de perda pelo `seq` de cada nó e mostra na tela Hub USB.
 - Todo alarme registra **início, reconhecimento (quem/qual tela), normalização e valor de pico**.
 
@@ -148,7 +148,7 @@ A base é a identidade oficial da Samsung: **Samsung Blue `#1428A0`** (PMS 286C)
 > [!IMPORTANT]
 > O azul Samsung **não é usado como cor de estado**. Ele indica só marca, seleção e ação. Por isso, o estado "abaixo da faixa" usa ciano (`info`), para não ser confundido com um elemento selecionado.
 
-**Séries dos 6 canais (gráficos)**: distintas entre si e sem âmbar ou vermelho, que são reservados para alarme:
+**Séries dos 6 canais (uso restrito ao gráfico multicanal sobreposto na aba Telemetria)**: nos **cards** (Visão Geral, Hub USB e Display 7"), não há cor diferente por canal — todos os cards nominais ficam neutros e as cores destacam **exclusivamente o estado/condição atual** (ISA-101). As 6 cores abaixo são usadas apenas quando várias linhas dividem o mesmo plano cartesiano:
 
 | Canal | Hex (claro) | Hex (escuro) |
 | :--- | :--- | :--- |
@@ -198,8 +198,8 @@ A faixa de operação `40–80 °C` nos gráficos usa `blue-50` (claro) / `#1217
 **Resolução:** layout fluido validado em **`800×480`**, **`1024×600`** e **`1280×720`** (Touch Display 2 oficial girado). Ver decisão pendente D2.
 
 1. **Barra superior (≈44 px):** status geral, `USB 6/6`, conexão com a Pi, aviso de relógio não sincronizado e horário.
-2. **Grid `3×2`:** os 6 nós sem rolagem. Cada card mostra nome, status (ícone + texto), **temperatura em destaque**, vibração RMS (se houver) e barra até o limite HIHI. Em alarme, o card ganha **borda e faixa** de cor (pisca só enquanto o alarme **não estiver reconhecido**, como manda a ISA-18.2).
-3. **Gaveta de detalhe (ao tocar num card):** gráfico dos últimos 60 s, `Mín/Máx`, eixos se disponíveis, botões ≥ 48 px (`CH1..CH6`, Reconhecer, Voltar).
+2. **Grid Principal `3×2` (3 Regiões × Motor TOP / BOT):** 3 colunas correspondendo às **Regiões 01, 02 e 03** (com cabeçalho de coluna mostrando `ΔT TOP–BOT`), **linha superior = Motor TOP** e **linha inferior = Motor BOT**, sem rolagem. Cada card exibe status (ícone + texto), **temperatura em destaque**, vibração RMS e **Bullet Chart ISA-101** (faixa `40–80 °C` + pico de 5 min), com cores guiadas **apenas pela condição atual**. Em alarme, o card ganha **borda e faixa** de cor (pisca só enquanto **não reconhecido**).
+3. **Gaveta de detalhe (ao tocar num card):** gráfico `uPlot` dos últimos **10 min (leituras de 5 s com pontos visíveis)**, `Mín/Máx`, eixos se disponíveis, botões ≥ 48 px (`R1 TOP` … `R3 BOT`, Reconhecer, Voltar).
 4. **Faixa de alarme:** quando há alarme não reconhecido, aparece uma barra fixa no rodapé com contagem e botão "Ver".
 5. **Regras de toque:** sem hover, sem campos de texto, sem gestos complexos. Feedback visual em todo toque.
 
@@ -336,6 +336,6 @@ O front-end assume que o back-end vai:
 | **D1** | Os **80 °C** são o limite de alarme (HIHI) ou só o fim da faixa normal? | HI = 75 °C, HIHI = 80 °C (editável) |
 | **D2** | Modelo/resolução do display de 7" | Layout validado em 800×480, 1024×600 e 1280×720 |
 | **D3** | Sensor de vibração, grandeza (`g` / `mm/s`) e se haverá FFT | Escalar + triaxial em `g`, limites desabilitados |
-| **D4** | Taxa de amostragem e de envio dos ESP32 | Resumo a 5 Hz por nó |
+| **D4** | Taxa de amostragem e de envio dos ESP32 | Resumo a cada **5 s (0,2 Hz)** por nó (`stale` = 15 s) |
 | **D5** | Retenção do histórico na Pi (dias/semanas) | 30 dias |
 | **D6** | Haverá RTC na Pi ou só sincronização pelo PC? | Sincronização pelo PC + aviso na UI |

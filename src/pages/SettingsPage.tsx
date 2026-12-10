@@ -205,7 +205,7 @@ export function SettingsPage() {
           <div>
             <h2 className="text-sm font-bold">Limites de Alarme por Canal (ISA-18.2)</h2>
             <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
-              Regra única aplicada em gráficos, cards e alarmes (padrão 40–75–80 °C, histerese 1 °C, atraso 3 s)
+              Regra única aplicada em gráficos, cards e alarmes (padrão 40–75–80 °C, histerese 1 °C, atraso 10 s · leitura 5 s)
             </p>
           </div>
           <button

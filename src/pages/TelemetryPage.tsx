@@ -13,8 +13,8 @@ import {
 import { useReflowStore } from '@/store/useReflowStore';
 
 const WINDOWS = [
-  { label: '1 min', ms: 60_000 },
-  { label: '10 min', ms: 600_000 },
+  { label: '5 min', ms: 300_000 },
+  { label: '15 min', ms: 900_000 },
   { label: '1 h', ms: 3_600_000 },
 ] as const;
 
@@ -28,7 +28,7 @@ export function TelemetryPage() {
   const subscribeWaveform = useReflowStore((s) => s.subscribeWaveform);
 
   const [selectedSlots, setSelectedSlots] = useState<number[]>([1, 2, 3, 4, 5, 6]);
-  const [windowMs, setWindowMs] = useState<number>(60_000);
+  const [windowMs, setWindowMs] = useState<number>(300_000);
   const [autoZoomTemp, setAutoZoomTemp] = useState(false);
   const [focusSlot, setFocusSlot] = useState<number>(1);
   const [waveActive, setWaveActive] = useState(true);
@@ -202,29 +202,68 @@ export function TelemetryPage() {
         </div>
       </div>
 
-      {/* Seletor de canais CH1..CH6 */}
-      <div className="flex flex-wrap items-center gap-2">
-        {(config?.nodes ?? []).map((cfg) => {
-          const active = selectedSlots.includes(cfg.slot);
-          const color = getChannelColor(cfg.slot, theme);
-          return (
-            <button
-              key={cfg.slot}
-              type="button"
-              onClick={() => toggleSlot(cfg.slot)}
-              className="inline-flex items-center gap-2 rounded-2xl border px-3.5 py-2 text-xs font-semibold transition-colors"
-              style={{
-                backgroundColor: active ? 'var(--color-surface)' : 'transparent',
-                borderColor: active ? color : 'var(--color-border)',
-                opacity: active ? 1 : 0.55,
-              }}
-            >
-              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} />
-              <span className="font-telemetry">CH{cfg.slot}</span>
-              <span className="hidden sm:inline">{cfg.label}</span>
-            </button>
-          );
-        })}
+      {/* Atalhos rápidos por Região / TOP / BOT + seletor individual */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="font-semibold mr-1" style={{ color: 'var(--color-text-muted)' }}>
+            Comparar:
+          </span>
+          {[
+            { label: 'Todos (6)', slots: [1, 2, 3, 4, 5, 6] },
+            { label: 'Região 01 (TOP/BOT)', slots: [1, 2] },
+            { label: 'Região 02 (TOP/BOT)', slots: [3, 4] },
+            { label: 'Região 03 (TOP/BOT)', slots: [5, 6] },
+            { label: 'Todos TOP', slots: [1, 3, 5] },
+            { label: 'Todos BOT', slots: [2, 4, 6] },
+          ].map((preset) => {
+            const isSame =
+              selectedSlots.length === preset.slots.length &&
+              preset.slots.every((s, idx) => selectedSlots[idx] === s);
+            return (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => setSelectedSlots(preset.slots)}
+                className="rounded-xl border px-2.5 py-1 font-semibold transition-colors"
+                style={{
+                  backgroundColor: isSame ? 'var(--color-accent-soft)' : 'var(--color-surface)',
+                  borderColor: isSame ? 'var(--color-accent)' : 'var(--color-border)',
+                  color: isSame ? 'var(--color-accent)' : 'var(--color-text-muted)',
+                }}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {(config?.nodes ?? []).map((cfg) => {
+            const active = selectedSlots.includes(cfg.slot);
+            const color = getChannelColor(cfg.slot, theme);
+            return (
+              <button
+                key={cfg.slot}
+                type="button"
+                onClick={() => toggleSlot(cfg.slot)}
+                className="inline-flex items-center gap-2 rounded-2xl border px-3.5 py-2 text-xs font-semibold transition-colors"
+                style={{
+                  backgroundColor: active ? 'var(--color-surface)' : 'transparent',
+                  borderColor: active ? color : 'var(--color-border)',
+                  opacity: active ? 1 : 0.55,
+                }}
+              >
+                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} />
+                <span className="font-telemetry">
+                  R{cfg.region} {cfg.position.toUpperCase()}
+                </span>
+                <span className="hidden sm:inline" style={{ color: 'var(--color-text-muted)' }}>
+                  CH{cfg.slot}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Gráfico 1: Temperatura multicanal */}

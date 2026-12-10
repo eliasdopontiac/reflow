@@ -176,7 +176,7 @@ Nos ESP32 com conversor USB-serial (CP2102/CH340), **abrir a porta serial reinic
 | :--- | :--- | :--- | :--- |
 | `0x01` | `HELLO` | No boot e quando a Pi pede `GET_INFO` | `chip_id` (6 B), versão do firmware, modelo dos sensores, `capabilities` (bits: temp, vib escalar, triaxial, FFT, velocidade), taxas configuradas |
 | `0x02` | `HEARTBEAT` | 1 Hz | Estado, temperatura interna do ESP32, contadores de erro |
-| `0x10` | `DATA` | **5 Hz** (configurável 1–10 Hz) | Ver 4.4 |
+| `0x10` | `DATA` | **A cada 5 s (0,2 Hz)** (configurável) | Ver 4.4 |
 | `0x11` | `WAVE` | Só quando a Pi assina | Bloco da forma de onda bruta (ex: 256 amostras × 3 eixos, int16) |
 | `0x12` | `SPECTRUM` | Só quando a Pi assina (se houver FFT no ESP32) | Bins de magnitude + resolução em Hz |
 | `0x20` | `ACK` / `NACK` | Resposta a comando | `req_id`, código de erro |
@@ -196,7 +196,7 @@ Nos ESP32 com conversor USB-serial (CP2102/CH340), **abrir a porta serial reinic
 | `n_samples` | u16 | Amostras na janela (verifica a taxa real) |
 | `reserved` | u16 | Uso futuro |
 
-- **O ESP32 calcula RMS/pico em janelas de 1 s** (sobrepostas a cada 200 ms) a partir da amostragem do acelerômetro (padrão **1600 Hz**, via interrupção `INT1`). A forma de onda bruta só sai quando alguém está olhando aquele canal.
+- **O ESP32 calcula RMS/pico em janelas de 5 s** a partir da amostragem interna do acelerômetro (padrão **1600 Hz**, via interrupção `INT1`) e envia **1 resumo a cada 5 s**. A forma de onda bruta só sai quando alguém está olhando aquele canal.
 - Se o projeto exigir **mm/s RMS (ISO 20816)**, o ESP32 ou a Pi aplicam filtro passa-banda 10–1000 Hz + integração. Decisão C3.
 
 ### 4.5. Comandos Pi → ESP32
@@ -294,4 +294,4 @@ stateDiagram-v2
 | **C3** | Acelerômetro e grandeza (g ou mm/s ISO 20816); FFT no ESP32 ou na Pi? | ADXL345 via SPI, RMS em `g`, FFT na Pi sob demanda |
 | **C4** | Distância e local de montagem dos sensores (máquinas com inversor?) | ≤ 3 m, avaliar necessidade de isolador |
 | **C5** | Linguagem do serviço na Pi | Python + FastAPI |
-| **C6** | Taxa de resumo e de amostragem | `DATA` a 5 Hz, acelerômetro a 1600 Hz |
+| **C6** | Taxa de resumo e de amostragem | `DATA` a cada **5 s (0,2 Hz)**, acelerômetro a 1600 Hz |

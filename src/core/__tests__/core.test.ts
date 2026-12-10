@@ -15,7 +15,9 @@ function makeNodeConfig(slot = 1): NodeConfig {
   return {
     nodeId: `esp32-000${slot}`,
     slot,
-    label: `Canal 0${slot}`,
+    region: Math.ceil(slot / 2),
+    position: slot % 2 === 1 ? 'top' : 'bot',
+    label: `Região 0${Math.ceil(slot / 2)} — Motor ${slot % 2 === 1 ? 'TOP' : 'BOT'}`,
     usbPath: `/dev/reflow/slot${slot}`,
     slotMismatch: false,
     thresholds: {

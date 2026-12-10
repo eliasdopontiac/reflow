@@ -29,17 +29,17 @@ export interface MockFaultState {
   piDisconnected: boolean;
 }
 
-const DEFAULT_LABELS = [
-  'Zona 01 — Entrada',
-  'Zona 02 — Pré-aquec.',
-  'Zona 03 — Estabiliz.',
-  'Zona 04 — Pico A',
-  'Zona 05 — Pico B',
-  'Zona 06 — Saída',
+const DEFAULT_NODES_META: { region: 1 | 2 | 3; position: 'top' | 'bot'; label: string }[] = [
+  { region: 1, position: 'top', label: 'Região 01 — Motor TOP' },
+  { region: 1, position: 'bot', label: 'Região 01 — Motor BOT' },
+  { region: 2, position: 'top', label: 'Região 02 — Motor TOP' },
+  { region: 2, position: 'bot', label: 'Região 02 — Motor BOT' },
+  { region: 3, position: 'top', label: 'Região 03 — Motor TOP' },
+  { region: 3, position: 'bot', label: 'Região 03 — Motor BOT' },
 ];
 
-const BASE_TEMPS = [52.4, 58.6, 63.2, 69.8, 66.5, 48.9];
-const BASE_VIBS = [0.42, 0.58, 0.35, 0.84, 0.71, 0.39];
+const BASE_TEMPS = [58.4, 56.2, 65.8, 63.1, 61.5, 59.0];
+const BASE_VIBS = [0.42, 0.46, 0.58, 0.62, 0.49, 0.51];
 const CHIP_IDS = [
   'esp32-a1b2c3d40001',
   'esp32-a1b2c3d40002',
@@ -52,10 +52,13 @@ const CHIP_IDS = [
 function createDefaultConfig(): SystemConfig {
   const nodes: NodeConfig[] = Array.from({ length: 6 }, (_, i) => {
     const slot = i + 1;
+    const meta = DEFAULT_NODES_META[i];
     return {
       nodeId: CHIP_IDS[i],
       slot,
-      label: DEFAULT_LABELS[i],
+      region: meta.region,
+      position: meta.position,
+      label: meta.label,
       usbPath: `/dev/reflow/slot${slot}`,
       expectedChipId: CHIP_IDS[i],
       slotMismatch: false,
@@ -64,7 +67,7 @@ function createDefaultConfig(): SystemConfig {
         tempHiC: 75.0,
         tempHihiC: 80.0,
         tempHysteresisC: 1.0,
-        alarmDelayMs: 3000,
+        alarmDelayMs: 10000,
         vibHi: null,
         vibHihi: null,
         vibEnabled: false,
@@ -73,7 +76,7 @@ function createDefaultConfig(): SystemConfig {
   });
 
   return {
-    staleTimeoutMs: 3000,
+    staleTimeoutMs: 15000,
     displayAccelUnit: 'g',
     retentionDays: 30,
     nodes,
@@ -83,7 +86,7 @@ function createDefaultConfig(): SystemConfig {
         ts: Date.now() - 120_000,
         actor: 'Sistema',
         source: 'system',
-        summary: 'Configuração padrão carregada (faixa 40–80 °C, vibração sem limites).',
+        summary: 'Configuração padrão carregada (leitura 5 s, faixa 40–80 °C, vibração sem limites).',
       },
     ],
   };
@@ -131,28 +134,50 @@ export class MockTelemetryProvider implements TelemetryProvider {
     const now = Date.now();
     this.lastSeen = [now, now, now, now, now, now];
 
-    // Pré-popula 60 s de histórico recente via snapshot + ticks iniciais
-    const nodes = this.buildNodes(now);
+    // Pré-popula 5 minutos (60 amostras de 5 s) para os gráficos já abrirem com histórico real
+    const STEP_MS = 5000;
+    const PREFILL_POINTS = 60;
+    const startTs = now - PREFILL_POINTS * STEP_MS;
+    const initialNodes = this.buildNodes(startTs);
+
     this.emit({
       v: CONTRACT_VERSION,
       type: 'snapshot',
-      ts: now,
+      ts: startTs,
       data: {
         clock: this.clock,
         hub: {
-          connected: nodes.filter((n) => n.status !== 'offline').length,
+          connected: initialNodes.filter((n) => n.status !== 'offline').length,
           expected: 6,
         },
         config: structuredClone(this.config),
-        nodes,
+        nodes: initialNodes,
         alarms: this.alarmEngine.getAlarms(),
         sessions: structuredClone(this.sessions),
       },
     });
 
+    for (let k = 1; k <= PREFILL_POINTS; k++) {
+      const ts = startTs + k * STEP_MS;
+      const nodes = this.buildNodes(ts);
+      this.emit({
+        v: CONTRACT_VERSION,
+        type: 'telemetry',
+        ts,
+        data: {
+          clock: this.clock,
+          hub: {
+            connected: nodes.filter((n) => n.status !== 'offline').length,
+            expected: 6,
+          },
+          nodes,
+        },
+      });
+    }
+
     if (this.timer) clearInterval(this.timer);
-    // 5 Hz (200 ms) — conforme plano (D4 / C6)
-    this.timer = setInterval(() => this.step(), 200);
+    // Leitura a cada 5 segundos (0,2 Hz)
+    this.timer = setInterval(() => this.step(), STEP_MS);
   }
 
   disconnect(): void {
@@ -470,7 +495,7 @@ export class MockTelemetryProvider implements TelemetryProvider {
         seq: this.seqs[idx],
         lastSeenTs: this.lastSeen[idx],
         fw: '1.0.3',
-        sampleRateHz: isStale ? 0 : 5,
+        sampleRateHz: isStale ? 0 : 0.2,
         temperature: {
           value: tempVal,
           unit: 'C',
